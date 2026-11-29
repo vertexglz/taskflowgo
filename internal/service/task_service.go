@@ -12,6 +12,11 @@ type IDGenerator interface {
 
 type TaskRepository interface {
 	Save(ctx context.Context, t task.Task) error
+	Find(context.Context, task.TaskID) (task.Task, error)
+	List(context.Context) ([]task.Task, error)
+	Update(context.Context, task.Task, int64) error
+	Delete(context.Context, task.TaskID, int64) error
+	Import(context.Context, []task.Task) error
 }
 
 type TaskService struct {

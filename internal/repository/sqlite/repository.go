@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -21,10 +23,16 @@ func NewRepository(ctx context.Context, dbPath string) (*Repository, error) {
 	if strings.TrimSpace(dbPath) == "" {
 		return nil, errors.New("sqlite database path cannot be empty")
 	}
+	if dbPath != ":memory:" {
+		if err := os.MkdirAll(filepath.Dir(dbPath), 0755); err != nil {
+			return nil, fmt.Errorf("create database directory: %w", err)
+		}
+	}
 	db, err := sql.Open("sqlite", dbPath)
 	if err != nil {
 		return nil, fmt.Errorf("open sqlite database: %w", err)
 	}
+	db.SetMaxOpenConns(1)
 	if err := db.PingContext(ctx); err != nil {
 		closeErr := db.Close()
 		if closeErr != nil {
@@ -33,6 +41,10 @@ func NewRepository(ctx context.Context, dbPath string) (*Repository, error) {
 		return nil, fmt.Errorf("ping sqlite database: %w", err)
 	}
 	repository := &Repository{db: db}
+	if _, err := db.ExecContext(ctx, "PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL;"); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
 
 	if err := repository.initSchema(ctx); err != nil {
 		_ = db.Close()

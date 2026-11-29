@@ -19,6 +19,10 @@ var (
 	ErrDescriptionTooLong      = errors.New("description too long: maximum 500 runes")
 	ErrTitleTooLong            = errors.New("title too long: maximum 200 runes")
 	ErrEmptyTaskID             = errors.New("task ID cannot be empty")
+	ErrNotFound                = errors.New("task not found")
+	ErrConflict                = errors.New("task was changed; reload before saving")
+	ErrInvalidVersion          = errors.New("version must be positive")
+	ErrInvalidSnapshot         = errors.New("invalid task snapshot")
 )
 var _ Task = (*task)(nil)
 
@@ -40,6 +44,7 @@ const (
 )
 
 type task struct {
+	version     int64
 	id          TaskID
 	title       string
 	description string
@@ -50,6 +55,7 @@ type task struct {
 }
 
 type Task interface {
+	Version() int64
 	ID() TaskID
 	Title() string
 	Description() string
@@ -89,7 +95,7 @@ func (t task) UpdatedAt() time.Time {
 func (t *task) Start() error {
 	if t.Status() == StatusTodo {
 		t.status = StatusInProgress
-		t.updatedAt = time.Now()
+		t.touch()
 		return nil
 	}
 	return fmt.Errorf("cannot start task from status %q : %w", t.status, ErrInvalidStatusTransition)
@@ -113,7 +119,7 @@ func isValidPriority(priority TaskPriority) bool {
 func (t *task) Complete() error {
 	if t.status == StatusInProgress {
 		t.status = StatusDone
-		t.updatedAt = time.Now()
+		t.touch()
 		return nil
 	}
 	return fmt.Errorf("cannot complete task from status %q : %w", t.status, ErrInvalidStatusTransition)
@@ -122,7 +128,7 @@ func (t *task) Complete() error {
 func (t *task) Cancel() error {
 	if t.status == StatusTodo || t.status == StatusInProgress {
 		t.status = StatusCancelled
-		t.updatedAt = time.Now()
+		t.touch()
 		return nil
 
 	}
@@ -159,6 +165,7 @@ func NewTask(id TaskID, title string, description string, priority TaskPriority)
 	}
 	now := time.Now()
 	task := &task{
+		version:     1,
 		id:          id,
 		title:       title,
 		description: description,
@@ -177,7 +184,7 @@ func (t *task) UpdateDescription(description string) error {
 		return nil
 	}
 	t.description = description
-	t.updatedAt = time.Now()
+	t.touch()
 	return nil
 }
 
@@ -193,7 +200,7 @@ func (t *task) UpdateTitle(title string) error {
 		return nil
 	}
 	t.title = title
-	t.updatedAt = time.Now()
+	t.touch()
 	return nil
 
 }
@@ -206,6 +213,6 @@ func (t *task) UpdatePriority(priority TaskPriority) error {
 		return nil
 	}
 	t.priority = priority
-	t.updatedAt = time.Now()
+	t.touch()
 	return nil
 }

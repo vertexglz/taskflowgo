@@ -159,6 +159,43 @@ func TestIsValidPriority(t *testing.T) {
 	}
 }
 
+func TestRestoreAndClockSkew(t *testing.T) {
+	original := mustNewTask(t)
+	s := SnapshotOf(original)
+	s.CreatedAt = time.Now().Add(24 * time.Hour)
+	s.UpdatedAt = s.CreatedAt
+	s.Version = 12
+	restored, err := Restore(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if SnapshotOf(restored) != s {
+		t.Fatal("restore did not preserve snapshot")
+	}
+	if err := restored.UpdateTitle("New title"); err != nil {
+		t.Fatal(err)
+	}
+	if restored.UpdatedAt().Before(restored.CreatedAt()) {
+		t.Fatal("clock skew reversed timestamps")
+	}
+	if _, err := Restore(SnapshotOf(restored)); err != nil {
+		t.Fatalf("updated snapshot is invalid: %v", err)
+	}
+	for _, mutate := range []func(*Snapshot){
+		func(s *Snapshot) { s.Version = 0 },
+		func(s *Snapshot) { s.Version = MaxVersion + 1 },
+		func(s *Snapshot) { s.Status = "unknown" },
+		func(s *Snapshot) { s.CreatedAt = time.Time{} },
+		func(s *Snapshot) { s.UpdatedAt = s.CreatedAt.Add(-time.Second) },
+	} {
+		invalid := s
+		mutate(&invalid)
+		if _, err := Restore(invalid); err == nil {
+			t.Errorf("accepted invalid snapshot: %+v", invalid)
+		}
+	}
+}
+
 func mustNewTask(t *testing.T) Task {
 	t.Helper()
 	task, err := NewTask("task-1", "Initial title", "Initial description", PriorityMedium)

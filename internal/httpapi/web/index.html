@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#181b30">
+  <meta name="description" content="TaskFlow — спокойное пространство для ваших задач. Планируйте, работайте и отмечайте результат.">
+  <title>TaskFlow — пространство для дела</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <aside class="sidebar">
+    <a class="brand" href="/" aria-label="TaskFlow, главная"><span class="brand-mark">tf<span>•</span></span><span>taskflow<span class="brand-period">.</span></span></a>
+    <div class="workspace"><span class="workspace-icon">Л</span><div><strong>Личное пространство</strong><small>Всё важное — в одном месте</small></div></div>
+    <p class="nav-label">РАБОЧЕЕ ПРОСТРАНСТВО</p>
+    <nav aria-label="Разделы">
+      <button class="nav-item active" data-section="all"><span data-icon="grid"></span>Все задачи <span class="nav-count" id="all-count">0</span></button>
+      <button class="nav-item" data-section="focus"><span data-icon="zap"></span>В фокусе <span class="nav-count" id="focus-count">0</span></button>
+      <button class="nav-item" data-section="done"><span data-icon="check-circle"></span>Завершённые <span class="nav-count" id="done-count">0</span></button>
+      <button class="nav-item" data-section="drafts"><span data-icon="edit"></span>Черновики <span class="nav-count" id="draft-count">0</span></button>
+      <button class="nav-item" data-section="cancelled"><span data-icon="archive"></span>Отменённые <span class="nav-count" id="cancelled-count">0</span></button>
+    </nav>
+    <div class="sidebar-bottom">
+      <div class="sidebar-note"><span data-icon="sparkles"></span><strong>Большие дела.<br>Маленькие шаги.</strong><p>Освободите голову.<br>Остальное — в TaskFlow.</p></div>
+      <div class="profile"><span class="avatar">Я</span><div><strong>Мои задачи</strong><small>Локальное пространство</small></div><span class="connection-dot" title="Данные хранятся на вашем компьютере"></span></div>
+    </div>
+  </aside>
+
+  <div class="main-shell">
+    <header class="topbar"><div class="breadcrumb">Пространство <span>/</span> <strong id="breadcrumb-title">Все задачи</strong></div><div class="topbar-end"><span class="today" id="today"></span><button class="icon-button" id="refresh" title="Обновить задачи" aria-label="Обновить задачи"><span data-icon="refresh"></span></button><span class="avatar small">Я</span></div></header>
+    <main>
+      <section class="page-heading"><div><p class="eyebrow">МЕНЬШЕ ХАОСА. БОЛЬШЕ ЯСНОСТИ.</p><h1 id="page-title">Каждой задаче — своё место<span>.</span></h1><p class="subtitle" id="page-subtitle">От первой идеи до готового результата. В вашем ритме.</p></div><button class="button primary" id="new-task"><span data-icon="plus"></span>Новая задача</button></section>
+
+      <section class="stats" aria-label="Обзор задач">
+        <article class="stat"><div class="stat-heading">Всего задач<span class="stat-icon purple" data-icon="layers"></span></div><div class="stat-value" id="stat-all">0</div><p>Идеи, которые станут делом</p></article>
+        <article class="stat"><div class="stat-heading">В работе<span class="stat-icon blue" data-icon="clock"></span></div><div class="stat-value" id="stat-progress">0</div><p>Шаг за шагом к результату</p></article>
+        <article class="stat"><div class="stat-heading">Завершено<span class="stat-icon green" data-icon="check-circle"></span></div><div class="stat-value" id="stat-done">0</div><p id="completion-copy">Начало больших свершений</p></article>
+        <article class="stat progress-stat"><div class="stat-heading">Ваш прогресс<span data-icon="trending"></span></div><div class="progress-number"><span id="stat-percent">0</span><small>%</small><span class="progress-caption">готово</span></div><div class="progress-track"><div id="progress-fill"></div></div><p>Каждая завершённая задача — победа</p></article>
+      </section>
+
+      <section class="tasks-section" aria-labelledby="tasks-title">
+        <div class="section-heading"><div class="section-title"><h2 id="tasks-title">Мои задачи</h2><span class="total-pill" id="visible-count">0</span></div><div class="data-actions"><button class="text-button" id="import"><span data-icon="upload"></span>Импорт</button><a class="text-button" href="/api/export" download><span data-icon="download"></span>Экспорт JSON</a></div></div>
+        <div class="toolbar"><label class="search"><span data-icon="search"></span><input id="search" type="search" placeholder="Найти задачу…" aria-label="Поиск задач"><kbd>/</kbd></label><div class="toolbar-options"><label class="filter-select"><span data-icon="filter"></span><select id="priority-filter" aria-label="Фильтр по приоритету"><option value="">Все приоритеты</option value="high">Высокий</option><option value="medium">Средний</option><option value="low">Низкий</option></select></label><select id="sort" aria-label="Сортировка задач"><option value="new">Сначала новые</option><option value="old">Сначала старые</option><option value="priority">По приоритету</option><option value="title">По названию</option></select><div class="view-switch" role="group" aria-label="Вид задач"><button class="active" id="board-view" aria-label="Доска" aria-pressed="true"><span data-icon="columns"></span></button><button id="list-view" aria-label="Список" aria-pressed="false"><span data-icon="list"></span></button></div></div></div>
+        <div id="load-error" class="error-banner" role="alert" hidden></div>
+        <div id="task-content" aria-live="polite"><div class="loading">Загружаем ваше пространство…</div></div>
+      </section>
+      <footer class="page-footer"><span><span class="footer-logo">tf.</span> Место, где планы становятся результатами.</span><span id="sync-status">Подключение…</span></footer>
+    </main>
+  </div>
+
+  <dialog id="editor" aria-labelledby="editor-heading">
+    <form id="task-form">
+      <div class="dialog-heading"><div><p class="eyebrow">ОТ ИДЕИ К ДЕЙСТВИЮ</p><h2 id="editor-heading">Новая задача</h2></div><button type="button" class="icon-button" id="close-editor" aria-label="Закрыть редактор"><span data-icon="x"></span></button></div>
+      <p class="dialog-intro" id="editor-intro">Запишите главное. К деталям можно вернуться позже.</p>
+      <div id="draft-notice" class="draft-notice" hidden></div>
+      <label class="field">Название <span>*</span><input name="title" id="task-title" placeholder="Что нужно сделать?" required maxlength="400" autocomplete="off"><small id="title-count">0 / 200</small></label>
+      <label class="field">Описание<textarea name="description" id="task-description" placeholder="Детали, мысли и следующий шаг…" rows="4" maxlength="1000"></textarea><small id="description-count">0 / 500</small></label>
+      <div class="field-row"><label class="field">Приоритет<select name="priority" id="task-priority"><option value="low">Низкий</option><option value="medium" selected>Средний</option><option value="high">Высокий</option></select></label><label class="field" id="status-field">Статус<select name="status" id="task-status"></select></label></div>
+      <p class="task-meta" id="task-meta"></p>
+      <div id="form-error" class="error-banner" role="alert" hidden></div>
+      <div class="dialog-footer"><span id="draft-state">Черновик сохраняется на этом устройстве</span><div><button class="button secondary" id="discard-draft" type="button">Удалить черновик</button><button class="button primary" id="save-task" type="submit">Создать задачу</button></div></div>
+    </form>
+  </dialog>
+
+  <dialog id="confirmation" class="confirm-dialog" aria-labelledby="confirmation-title"><div class="confirm-icon" data-icon="trash"></div><h2 id="confirmation-title">Удалить задачу?</h2><p id="confirmation-copy"></p><p class="muted">Это действие нельзя отменить.</p><div class="confirm-actions"><button class="button secondary" id="cancel-delete">Оставить</button><button class="button danger" id="confirm-delete">Удалить</button></div></dialog>
+  <input type="file" id="import-file" accept=".json,application/json" hidden>
+  <div id="toast" role="status" class="toast" hidden></div>
+</body>
+</html>
