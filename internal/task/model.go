@@ -19,6 +19,7 @@ var (
 	ErrDescriptionTooLong      = errors.New("description too long: maximum 500 runes")
 	ErrTitleTooLong            = errors.New("title too long: maximum 200 runes")
 	ErrEmptyTaskID             = errors.New("task ID cannot be empty")
+	ErrInvalidTaskID           = errors.New("task ID is too long")
 	ErrNotFound                = errors.New("task not found")
 	ErrConflict                = errors.New("task was changed; reload before saving")
 	ErrInvalidVersion          = errors.New("version must be positive")
@@ -41,6 +42,9 @@ const (
 const (
 	maxTitleLength       = 200
 	maxDescriptionLength = 500
+	// An imported ID is attacker-controlled. Cap it so a backup cannot plant
+	// multi-megabyte identifiers in the database and every later response.
+	maxIDLength = 128
 )
 
 type task struct {
@@ -145,8 +149,12 @@ func (t task) Priority() TaskPriority {
 	return t.priority
 }
 func NewTask(id TaskID, title string, description string, priority TaskPriority) (Task, error) {
-	if strings.TrimSpace(string(id)) == "" {
+	id = TaskID(strings.TrimSpace(string(id)))
+	if id == "" {
 		return nil, ErrEmptyTaskID
+	}
+	if len(id) > maxIDLength {
+		return nil, ErrInvalidTaskID
 	}
 	title = strings.TrimSpace(title)
 	if title == "" {

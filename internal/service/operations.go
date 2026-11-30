@@ -18,8 +18,10 @@ func (s *TaskService) Find(ctx context.Context, id task.TaskID) (task.Task, erro
 	return s.repository.Find(ctx, id)
 }
 
+func (s *TaskService) Health(ctx context.Context) error { return s.repository.Ping(ctx) }
+
 func (s *TaskService) Update(ctx context.Context, id task.TaskID, edit Edit) (task.Task, error) {
-	if edit.Version < 1 || edit.Version >= task.MaxVersion {
+	if edit.Version < 1 || edit.Version > task.MaxVersion {
 		return nil, task.ErrInvalidVersion
 	}
 	t, err := s.repository.Find(ctx, id)
@@ -63,7 +65,7 @@ func (s *TaskService) Update(ctx context.Context, id task.TaskID, edit Edit) (ta
 }
 
 func (s *TaskService) Delete(ctx context.Context, id task.TaskID, version int64) error {
-	if version < 1 {
+	if version < 1 || version > task.MaxVersion {
 		return task.ErrInvalidVersion
 	}
 	return s.repository.Delete(ctx, id, version)

@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"taskflow/internal/idgen"
@@ -15,6 +16,7 @@ import (
 	"taskflow/internal/service"
 	"taskflow/internal/task"
 	"testing"
+	"time"
 )
 
 func testAPI(t *testing.T) http.Handler {
@@ -24,7 +26,7 @@ func testAPI(t *testing.T) http.Handler {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = r.Close() })
-	return New(service.NewTaskService(idgen.UUIDGenerator{}, r))
+	return New(service.NewTaskService(idgen.UUIDGenerator{}, r), Config{AllowedHosts: []string{"example.com"}})
 }
 
 func request(t *testing.T, h http.Handler, method, path string, body any, want int) *httptest.ResponseRecorder {
@@ -190,6 +192,37 @@ func TestRequestValidationAndOrigin(t *testing.T) {
 	request(t, h, "DELETE", "/api/tasks/missing", nil, 422)
 }
 
+func TestVersionBoundaries(t *testing.T) {
+	h := testAPI(t)
+	s := created(t, h)
+	path := "/api/tasks/" + string(s.ID)
+
+	// MaxVersion itself is valid: a stale version is a conflict, not bad input.
+	request(t, h, "PUT", path, service.Edit{Title: s.Title, Description: s.Description, Priority: s.Priority, Status: s.Status, Version: task.MaxVersion}, 409)
+
+	// Versions outside the browser-safe range are rejected as invalid input.
+	for _, version := range []int64{0, task.MaxVersion + 1} {
+		e := edit(s, s.Status)
+		e.Version = version
+		request(t, h, "PUT", path, e, 422)
+		request(t, h, "DELETE", path+"?version="+strconv.FormatInt(version, 10), nil, 422)
+	}
+
+	w := request(t, h, "GET", path, nil, 200)
+	var got task.Snapshot
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got != s {
+		t.Fatalf("task changed: %+v, want %+v", got, s)
+	}
+}
+
+func TestHealth(t *testing.T) {
+	h := testAPI(t)
+	request(t, h, "GET", "/api/health", nil, 200)
+}
+
 func TestEmbeddedFrontend(t *testing.T) {
 	h := testAPI(t)
 	for _, path := range []string{"/", "/app.js", "/styles.css", "/favicon.svg"} {
@@ -198,4 +231,86 @@ func TestEmbeddedFrontend(t *testing.T) {
 			t.Fatalf("missing content or security headers at %s", path)
 		}
 	}
+}
+
+// A rebound domain resolves to 127.0.0.1, so Origin and Host both carry the
+// attacker's name. Comparing them to each other is not enough.
+func TestHostAndOriginPolicy(t *testing.T) {
+	h := testAPI(t)
+	cases := []struct {
+		name, method, host, origin, fetchSite string
+		want                                  int
+	}{
+		{"rebound GET is blocked", "GET", "evil.example", "", "", 403},
+		{"rebound POST is blocked", "POST", "evil.example", "http://evil.example", "", 403},
+		{"mismatched Origin is blocked", "POST", "example.com", "http://evil.example", "", 403},
+		{"null Origin is blocked", "POST", "example.com", "null", "", 403},
+		{"Origin with userinfo is blocked", "POST", "example.com", "http://evil@example.com", "", 403},
+		{"cross-site fetch is blocked", "POST", "example.com", "", "cross-site", 403},
+		{"same-site fetch is blocked", "POST", "example.com", "", "same-site", 403},
+		{"same-origin fetch is allowed", "POST", "example.com", "http://example.com", "same-origin", 201},
+		{"trailing dot is normalized", "POST", "example.com.", "http://example.com.", "", 201},
+		{"loopback host is allowed", "GET", "127.0.0.1:8080", "", "", 200},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			body := ""
+			if tc.method == "POST" {
+				body = `{"title":"x"}`
+			}
+			r := httptest.NewRequest(tc.method, "/api/tasks", strings.NewReader(body))
+			r.Host = tc.host
+			r.Header.Set("Content-Type", "application/json")
+			if tc.origin != "" {
+				r.Header.Set("Origin", tc.origin)
+			}
+			if tc.fetchSite != "" {
+				r.Header.Set("Sec-Fetch-Site", tc.fetchSite)
+			}
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, r)
+			if w.Code != tc.want {
+				t.Fatalf("got %d, want %d: %s", w.Code, tc.want, w.Body.String())
+			}
+		})
+	}
+}
+
+func TestSecurityHeaders(t *testing.T) {
+	w := request(t, testAPI(t), "GET", "/", nil, 200)
+	exact := map[string]string{
+		"X-Content-Type-Options":       "nosniff",
+		"X-Frame-Options":              "DENY",
+		"Referrer-Policy":              "same-origin",
+		"Cross-Origin-Opener-Policy":   "same-origin",
+		"Cross-Origin-Resource-Policy": "same-origin",
+	}
+	for header, want := range exact {
+		if got := w.Header().Get(header); got != want {
+			t.Errorf("%s = %q, want %q", header, got, want)
+		}
+	}
+	for header, fragment := range map[string]string{
+		"Content-Security-Policy": "object-src 'none'",
+		"Permissions-Policy":      "camera=()",
+	} {
+		if got := w.Header().Get(header); !strings.Contains(got, fragment) {
+			t.Errorf("%s = %q, want it to contain %q", header, got, fragment)
+		}
+	}
+}
+
+func TestImportRejectsOversizedID(t *testing.T) {
+	h := testAPI(t)
+	now := time.Now()
+	oversized := task.Snapshot{
+		ID:        task.TaskID(strings.Repeat("a", 129)),
+		Title:     "x",
+		Status:    task.StatusTodo,
+		Priority:  task.PriorityMedium,
+		CreatedAt: now,
+		UpdatedAt: now,
+		Version:   1,
+	}
+	request(t, h, "POST", "/api/import", backup{1, []task.Snapshot{oversized}}, 422)
 }

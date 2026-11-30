@@ -28,7 +28,16 @@ func (t *task) touch() {
 }
 
 func SnapshotOf(t Task) Snapshot {
-	return Snapshot{t.ID(), t.Title(), t.Description(), t.Status(), t.Priority(), t.CreatedAt(), t.UpdatedAt(), t.Version()}
+	return Snapshot{
+		ID:          t.ID(),
+		Title:       t.Title(),
+		Description: t.Description(),
+		Status:      t.Status(),
+		Priority:    t.Priority(),
+		CreatedAt:   t.CreatedAt(),
+		UpdatedAt:   t.UpdatedAt(),
+		Version:     t.Version(),
+	}
 }
 
 // Restore validates stored data without replaying transitions or changing timestamps.
@@ -48,6 +57,8 @@ func Restore(s Snapshot) (Task, error) {
 	default:
 		return nil, ErrInvalidSnapshot
 	}
+	// NewTask has already normalized the title and ID; do not put raw snapshot
+	// values back, otherwise a backup could bypass the model rules.
 	v := t.(*task)
 	v.status, v.createdAt, v.updatedAt, v.version = s.Status, s.CreatedAt, s.UpdatedAt, s.Version
 	return v, nil

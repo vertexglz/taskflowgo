@@ -24,7 +24,7 @@ func NewRepository(ctx context.Context, dbPath string) (*Repository, error) {
 		return nil, errors.New("sqlite database path cannot be empty")
 	}
 	if dbPath != ":memory:" {
-		if err := os.MkdirAll(filepath.Dir(dbPath), 0755); err != nil {
+		if err := os.MkdirAll(filepath.Dir(dbPath), 0700); err != nil {
 			return nil, fmt.Errorf("create database directory: %w", err)
 		}
 	}
@@ -45,6 +45,12 @@ func NewRepository(ctx context.Context, dbPath string) (*Repository, error) {
 		_ = db.Close()
 		return nil, err
 	}
+	if dbPath != ":memory:" {
+		if err := restrictFilePermissions(dbPath); err != nil {
+			_ = db.Close()
+			return nil, err
+		}
+	}
 
 	if err := repository.initSchema(ctx); err != nil {
 		_ = db.Close()
@@ -52,6 +58,22 @@ func NewRepository(ctx context.Context, dbPath string) (*Repository, error) {
 	}
 	return repository, nil
 
+}
+
+// restrictFilePermissions keeps task content private to the OS account that
+// runs TaskFlow. SQLite creates new database files with the process umask,
+// which is commonly world-readable on Unix systems.
+func restrictFilePermissions(dbPath string) error {
+	for _, path := range []string{dbPath, dbPath + "-wal", dbPath + "-shm"} {
+		if err := os.Chmod(path, 0600); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("restrict database permissions: %w", err)
+		}
+	}
+	return nil
+}
+
+func (r *Repository) Ping(ctx context.Context) error {
+	return r.db.PingContext(ctx)
 }
 
 func (r *Repository) Close() error {

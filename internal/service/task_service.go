@@ -11,6 +11,7 @@ type IDGenerator interface {
 }
 
 type TaskRepository interface {
+	Ping(context.Context) error
 	Save(ctx context.Context, t task.Task) error
 	Find(context.Context, task.TaskID) (task.Task, error)
 	List(context.Context) ([]task.Task, error)

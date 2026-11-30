@@ -9,7 +9,6 @@ import (
 	"log"
 	"mime"
 	"net/http"
-	"net/url"
 	"strconv"
 	"taskflow/internal/service"
 	"taskflow/internal/task"
@@ -18,14 +17,17 @@ import (
 //go:embed web/*
 var assets embed.FS
 
-type API struct{ service *service.TaskService }
+type API struct {
+	service *service.TaskService
+	policy  hostPolicy
+}
 type backup struct {
 	SchemaVersion int             `json:"schema_version"`
 	Tasks         []task.Snapshot `json:"tasks"`
 }
 
-func New(s *service.TaskService) http.Handler {
-	a := &API{s}
+func New(s *service.TaskService, cfg Config) http.Handler {
+	a := &API{s, newHostPolicy(cfg)}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/tasks", a.list)
 	mux.HandleFunc("POST /api/tasks", a.create)
@@ -35,7 +37,7 @@ func New(s *service.TaskService) http.Handler {
 	mux.HandleFunc("GET /api/export", a.export)
 	mux.HandleFunc("POST /api/import", a.importTasks)
 	mux.HandleFunc("GET /api/health", func(w http.ResponseWriter, r *http.Request) {
-		if _, err := s.List(r.Context()); err != nil {
+		if err := s.Health(r.Context()); err != nil {
 			respond(w, 503, map[string]string{"error": "Хранилище недоступно"})
 			return
 		}
@@ -57,18 +59,29 @@ func New(s *service.TaskService) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "same-origin")
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; frame-src 'none'; worker-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("Cross-Origin-Opener-Policy", "same-origin")
+		w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
+		w.Header().Set("Permissions-Policy", "accelerometer=(), autoplay=(), camera=(), display-capture=(), encrypted-media=(), fullscreen=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), midi=(), payment=(), picture-in-picture=(), publickey-credentials-get=(), screen-wake-lock=(), usb=(), xr-spatial-tracking=()")
 		w.Header().Set("Cache-Control", "no-store")
+		denied := map[string]string{"error": "Запрос с другого сайта запрещён"}
+		// Check Host on every request: a rebound domain is same-origin from the
+		// browser's point of view, so the old Origin-vs-Host comparison was
+		// trivially satisfied by the attacker and GET data leaked freely.
+		if !a.policy.allows(r.Host) {
+			respond(w, 403, denied)
+			return
+		}
 		if r.Method != "GET" && r.Method != "HEAD" {
-			if origin := r.Header.Get("Origin"); origin != "" {
-				u, err := url.Parse(origin)
-				if err != nil || u.Host != r.Host || (u.Scheme != "http" && u.Scheme != "https") {
-					respond(w, 403, map[string]string{"error": "Запрос с другого сайта запрещён"})
-					return
-				}
+			if origin := r.Header.Get("Origin"); origin != "" && !a.policy.validOrigin(origin, r.Host) {
+				respond(w, 403, denied)
+				return
 			}
-			if r.Header.Get("Sec-Fetch-Site") == "cross-site" {
-				respond(w, 403, map[string]string{"error": "Запрос с другого сайта запрещён"})
+			switch r.Header.Get("Sec-Fetch-Site") {
+			case "", "same-origin", "none":
+			default:
+				respond(w, 403, denied)
 				return
 			}
 		}
@@ -126,7 +139,7 @@ func fail(w http.ResponseWriter, err error) {
 		message = "Этот переход статуса недоступен"
 	case errors.Is(err, task.ErrInvalidVersion):
 		message = "Укажите актуальную версию задачи"
-	case errors.Is(err, task.ErrEmptyTaskID), errors.Is(err, task.ErrInvalidSnapshot):
+	case errors.Is(err, task.ErrEmptyTaskID), errors.Is(err, task.ErrInvalidTaskID), errors.Is(err, task.ErrInvalidSnapshot):
 		message = "Файл содержит некорректную задачу"
 	default:
 		status, message = 500, "Не удалось выполнить операцию. Попробуйте ещё раз."

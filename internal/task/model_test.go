@@ -19,6 +19,8 @@ func TestNewTask(t *testing.T) {
 		{name: "defaults empty priority", id: "task-1", title: "Write tests", wantTitle: "Write tests", wantPriority: PriorityMedium},
 		{name: "accepts maximum rune title", id: "task-1", title: strings.Repeat("я", maxTitleLength), wantTitle: strings.Repeat("я", maxTitleLength), wantPriority: PriorityMedium},
 		{name: "accepts maximum rune description", id: "task-1", title: "Write tests", description: strings.Repeat("я", maxDescriptionLength), wantTitle: "Write tests", wantPriority: PriorityMedium},
+		{name: "accepts maximum length ID", id: TaskID(strings.Repeat("a", maxIDLength)), title: "Write tests", wantTitle: "Write tests", wantPriority: PriorityMedium},
+		{name: "rejects overlong ID", id: TaskID(strings.Repeat("a", maxIDLength+1)), title: "Write tests", wantErr: ErrInvalidTaskID},
 		{name: "rejects empty ID", id: "", title: "Write tests", priority: PriorityLow, wantErr: ErrEmptyTaskID},
 		{name: "rejects whitespace ID", id: " \t", title: "Write tests", priority: PriorityLow, wantErr: ErrEmptyTaskID},
 		{name: "rejects empty title", id: "task-1", title: "", priority: PriorityLow, wantErr: ErrEmptyTaskTitle},
@@ -184,6 +186,7 @@ func TestRestoreAndClockSkew(t *testing.T) {
 	for _, mutate := range []func(*Snapshot){
 		func(s *Snapshot) { s.Version = 0 },
 		func(s *Snapshot) { s.Version = MaxVersion + 1 },
+		func(s *Snapshot) { s.ID = TaskID(strings.Repeat("a", maxIDLength+1)) },
 		func(s *Snapshot) { s.Status = "unknown" },
 		func(s *Snapshot) { s.CreatedAt = time.Time{} },
 		func(s *Snapshot) { s.UpdatedAt = s.CreatedAt.Add(-time.Second) },
@@ -193,6 +196,26 @@ func TestRestoreAndClockSkew(t *testing.T) {
 		if _, err := Restore(invalid); err == nil {
 			t.Errorf("accepted invalid snapshot: %+v", invalid)
 		}
+	}
+}
+
+func TestRestoreNormalizesFields(t *testing.T) {
+	tests := []struct{ name, id, title, wantID, wantTitle string }{
+		{name: "trims id and title", id: "  task-2  ", title: "  Заголовок  ", wantID: "task-2", wantTitle: "Заголовок"},
+		{name: "trims title to rune limit", id: "task-2", title: strings.Repeat("я", maxTitleLength) + strings.Repeat(" ", 10), wantID: "task-2", wantTitle: strings.Repeat("я", maxTitleLength)},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			s := SnapshotOf(mustNewTask(t))
+			s.ID, s.Title = TaskID(tt.id), tt.title
+			restored, err := Restore(s)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if restored.ID() != TaskID(tt.wantID) || restored.Title() != tt.wantTitle {
+				t.Fatalf("Restore() = id:%q title:%q, want id:%q title:%q", restored.ID(), restored.Title(), tt.wantID, tt.wantTitle)
+			}
+		})
 	}
 }
 
